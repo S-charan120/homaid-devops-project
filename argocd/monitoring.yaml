@@ -1,0 +1,51 @@
+# kube-prometheus-stack: Prometheus, Alertmanager, Grafana, kube-state-metrics and node-exporter.
+# It also installs the ServiceMonitor/PrometheusRule CRDs that the Homaid chart uses.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 94.5.0
+    helm:
+      valuesObject:
+        # Pick up ServiceMonitors / PrometheusRules from every namespace, not only this release.
+        prometheus:
+          prometheusSpec:
+            serviceMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            retention: 7d
+            resources:
+              requests: { cpu: 200m, memory: 512Mi }
+        grafana:
+          # Admin password is generated into the kube-prometheus-stack-grafana Secret.
+          sidecar:
+            dashboards:
+              enabled: true
+              label: grafana_dashboard
+              labelValue: "1"
+              searchNamespace: ALL
+        alertmanager:
+          alertmanagerSpec:
+            resources:
+              requests: { cpu: 50m, memory: 64Mi }
+        # EKS manages these control-plane components; Prometheus cannot scrape them.
+        kubeControllerManager: { enabled: false }
+        kubeScheduler: { enabled: false }
+        kubeEtcd: { enabled: false }
+        kubeProxy: { enabled: false }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # The operator CRDs are larger than the client-side apply annotation limit.
+      - ServerSideApply=true
