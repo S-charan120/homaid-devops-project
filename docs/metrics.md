@@ -1,6 +1,6 @@
 # Delivery measurement template
 
-The resume mentions a GitHub Actions deployment in under six minutes. This is a target/claim to verify, not a measurement supplied by this repository.
+Deployment duration is only reported from recorded runs. Target: a main-branch release (tests, image build and push, ECS rollout) in under six minutes.
 
 Record at least five comparable successful main-branch deployments:
 
