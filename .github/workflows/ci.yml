@@ -46,6 +46,18 @@ jobs:
           terraform fmt -check -diff -recursive
           terraform init -backend=false
           terraform validate
+      - name: Validate EKS Terraform
+        working-directory: infra/eks
+        run: |
+          terraform fmt -check -diff -recursive
+          terraform init -backend=false
+          terraform validate
+      - name: Lint and render Helm chart
+        run: |
+          helm lint helm/homaid -f helm/homaid/values-dev.yaml
+          helm template homaid helm/homaid -f helm/homaid/values-dev.yaml >/tmp/homaid-dev.yaml
+          helm template homaid helm/homaid >/tmp/homaid-defaults.yaml
+          echo "Rendered $(grep -c '^kind:' /tmp/homaid-dev.yaml) resources for dev"
       - name: Build API image
         run: docker build -t homaid-api:test ./api
       - name: Build web image
