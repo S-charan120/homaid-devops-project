@@ -12,3 +12,6 @@ coverage/
 .DS_Store
 
 *.tfplan
+
+# Terraform backend settings (bucket names, account IDs)
+backend.hcl
