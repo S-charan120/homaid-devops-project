@@ -35,3 +35,16 @@ test('malformed JSON is rejected with a client error', async t => {
     assert.deepEqual(await response.json(), { error: 'invalid JSON' });
   });
 });
+
+test('metrics endpoint exposes request counters with route labels', async t => {
+  await withServer(t, async base => {
+    await fetch(`${base}/api/services/cleaning`);
+    await fetch(`${base}/api/services/does-not-exist`);
+    const response = await fetch(`${base}/metrics`);
+    assert.equal(response.status, 200);
+    const body = await response.text();
+    assert.match(body, /homaid_http_requests_total\{[^}]*route="\/api\/services\/:id"[^}]*status_code="200"/);
+    assert.match(body, /homaid_http_request_duration_seconds_bucket/);
+    assert.doesNotMatch(body, /route="\/api\/services\/cleaning"/, 'raw URLs must not become labels');
+  });
+});

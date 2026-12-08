@@ -7,13 +7,16 @@
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test",
-    "check": "node --check src/server.js && node --check src/domain.js"
+    "check": "node --check src/server.js && node --check src/domain.js && node --check src/metrics.js"
   },
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "express": "^5.1.0",
-    "helmet": "^8.1.0",
     "express-rate-limit": "^8.1.0",
-    "mongodb": "^6.20.0"
+    "helmet": "^8.1.0",
+    "mongodb": "^6.20.0",
+    "prom-client": "^15.1.3"
   }
 }

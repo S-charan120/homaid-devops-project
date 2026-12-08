@@ -4,6 +4,7 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { MongoClient } = require('mongodb');
 const { services, validateBooking, canTransition } = require('./domain');
+const { metricsMiddleware, metricsHandler, bookingsCreated } = require('./metrics');
 
 const app = express();
 app.set('trust proxy', 1); // API is reachable only through the trusted Nginx reverse proxy.
@@ -12,6 +13,9 @@ const adminToken = process.env.ADMIN_API_TOKEN;
 let client;
 let db;
 app.disable('x-powered-by');
+app.use(metricsMiddleware);
+// Scraped by Prometheus inside the cluster; the ingress only exposes /api/* publicly.
+app.get('/metrics', metricsHandler);
 app.use(helmet());
 app.use(express.json({ limit: '32kb', strict: true }));
 app.use((req, res, next) => {
@@ -64,6 +68,7 @@ app.post('/api/bookings', requireDb, async (req, res, next) => {
       ...(idempotencyKey ? { idempotencyKey } : {})
     };
     await db.collection('bookings').insertOne(item);
+    bookingsCreated.inc({ service_id: item.serviceId });
     return res.status(201).json({ bookingId, accessToken, status: item.status, createdAt: item.createdAt });
   } catch (err) {
     if (err.code === 11000) return res.status(409).json({ error: 'duplicate idempotency key' });
