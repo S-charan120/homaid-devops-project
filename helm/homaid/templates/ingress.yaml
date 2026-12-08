@@ -1,0 +1,35 @@
+{{- if .Values.ingress.enabled }}
+{{- $base := include "homaid.name" . -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $base }}
+  labels:
+    {{- include "homaid.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml .Values.ingress.annotations | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - {{- if .Values.ingress.host }}
+      host: {{ .Values.ingress.host }}
+      {{- end }}
+      http:
+        paths:
+          # Same routing as the ECS ALB: /api/* to the API, everything else to the web tier.
+          # /metrics is deliberately not routed; only Prometheus reaches it inside the cluster.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $base }}-api
+                port:
+                  name: http
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $base }}-web
+                port:
+                  name: http
+{{- end }}

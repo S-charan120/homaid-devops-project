@@ -1,0 +1,28 @@
+# EKS dev environment. CI updates the two image tags below on every push to main;
+# Argo CD sees the commit and rolls the change out.
+
+api:
+  image:
+    repository: 123456789012.dkr.ecr.ap-south-1.amazonaws.com/homaid-dev/api
+    tag: sha-bootstrap
+  autoscaling:
+    minReplicas: 2
+    maxReplicas: 4
+
+web:
+  image:
+    repository: 123456789012.dkr.ecr.ap-south-1.amazonaws.com/homaid-dev/web
+    tag: sha-bootstrap
+  replicas: 2
+
+mongodb:
+  enabled: true
+  createStorageClass: true
+
+monitoring:
+  serviceMonitor:
+    enabled: true
+  prometheusRule:
+    enabled: true
+  grafanaDashboard:
+    enabled: true

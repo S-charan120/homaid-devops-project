@@ -1,0 +1,82 @@
+{{- $base := include "homaid.name" . -}}
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $base }}-api
+  labels:
+    {{- include "homaid.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.monitoring.serviceMonitor.interval }}
+{{- end }}
+{{- if .Values.monitoring.prometheusRule.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $base }}-alerts
+  labels:
+    {{- include "homaid.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: homaid-api
+      rules:
+        - alert: HomaidApiHighErrorRate
+          expr: |
+            sum(rate(homaid_http_requests_total{namespace="{{ .Release.Namespace }}",status_code=~"5.."}[5m]))
+              /
+            sum(rate(homaid_http_requests_total{namespace="{{ .Release.Namespace }}"}[5m])) > 0.05
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: More than 5% of Homaid API requests are failing with 5xx
+            description: Check API pod logs and MongoDB connectivity (kubectl logs -l app.kubernetes.io/component=api).
+        - alert: HomaidApiHighLatency
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le) (rate(homaid_http_request_duration_seconds_bucket{namespace="{{ .Release.Namespace }}"}[5m]))
+            ) > 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Homaid API p95 latency is above 1s
+        - alert: HomaidApiNoReadyPods
+          expr: |
+            kube_deployment_status_replicas_available{namespace="{{ .Release.Namespace }}",deployment="{{ $base }}-api"} == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: No ready Homaid API pods; readiness fails when MongoDB is unreachable
+        - alert: HomaidPodCrashLooping
+          expr: |
+            increase(kube_pod_container_status_restarts_total{namespace="{{ .Release.Namespace }}"}[15m]) > 3
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{`{{ $labels.pod }}`}} restarted more than 3 times in 15 minutes"
+{{- end }}
+{{- if .Values.monitoring.grafanaDashboard.enabled }}
+---
+# Picked up by the Grafana dashboard sidecar in kube-prometheus-stack (label grafana_dashboard=1).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $base }}-grafana-dashboard
+  labels:
+    {{- include "homaid.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  homaid-api.json: |-
+{{ .Files.Get "dashboards/homaid-api.json" | indent 4 }}
+{{- end }}
