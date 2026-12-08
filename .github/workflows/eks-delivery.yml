@@ -33,7 +33,7 @@ jobs:
       matrix:
         service: [api, web]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build image
         run: docker build -t "homaid-${{ matrix.service }}:${IMAGE_TAG}" "./${{ matrix.service }}"
@@ -78,7 +78,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
 
