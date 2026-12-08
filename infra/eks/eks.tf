@@ -37,7 +37,7 @@ resource "aws_eks_cluster" "main" {
   }
 
   depends_on = [aws_iam_role_policy_attachment.cluster]
-  tags = local.tags
+  tags       = local.tags
 }
 
 # Whoever runs Terraform gets cluster-admin through an access entry.
