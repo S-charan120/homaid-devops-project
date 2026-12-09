@@ -30,4 +30,4 @@
 - Keep secrets in AWS Secrets Manager and sync them into the cluster (for example with External Secrets Operator) instead of creating them by hand.
 - Add Kubernetes NetworkPolicies so only the API can reach MongoDB.
 - Enable Dependabot and GitHub secret scanning.
-- Put Argo CD behind SSO with RBAC instead of the initial admin password.
+- Argo CD's server runs without TLS because it is only reached through `kubectl port-forward`. For production, expose it through an HTTPS Ingress with SSO and RBAC instead of the initial admin password.

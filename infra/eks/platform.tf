@@ -49,6 +49,8 @@ resource "helm_release" "argocd" {
 
   values = [yamlencode({
     # Reach the UI with `kubectl port-forward svc/argocd-server -n argocd 8080:80`.
+    # server.insecure (no TLS) is a dev-only choice for port-forward access; for production,
+    # serve Argo CD through an HTTPS Ingress with SSO and RBAC.
     configs = {
       params = { "server.insecure" = true }
     }
