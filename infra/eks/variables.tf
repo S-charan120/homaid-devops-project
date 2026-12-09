@@ -84,7 +84,7 @@ variable "github_repository" {
 variable "github_repository_owner_id" {
   type        = string
   default     = "133835940"
-  description = "Immutable GitHub owner ID used in the OIDC subject (same format as the ECS stack)."
+  description = "Immutable GitHub owner ID used in the OIDC subject."
 }
 
 variable "github_repository_id" {
@@ -101,8 +101,8 @@ variable "github_actions_environment" {
 
 variable "create_github_oidc_provider" {
   type        = bool
-  default     = false
-  description = "Set true only if the ECS stack has not already created the GitHub OIDC provider in this account."
+  default     = true
+  description = "Create the GitHub Actions OIDC provider. Set false if this AWS account already has one, and pass its ARN in github_oidc_provider_arn."
 }
 
 variable "github_oidc_provider_arn" {

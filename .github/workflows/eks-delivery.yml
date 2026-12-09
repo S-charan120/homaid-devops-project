@@ -1,4 +1,4 @@
-name: Homaid EKS delivery (GitOps)
+name: Homaid delivery (GitOps)
 
 # CI builds, scans and pushes images, then commits the new tags to Git.
 # It never touches the cluster: Argo CD pulls the change and deploys it.

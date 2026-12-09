@@ -12,7 +12,7 @@ node_max_size       = 4
 # Lock the public API endpoint to your own IP.
 cluster_endpoint_public_access_cidrs = ["203.0.113.10/32"]
 
-# Reuse the GitHub OIDC provider created by the ECS stack (infra/terraform).
-create_github_oidc_provider = false
-github_oidc_provider_arn    = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+# Creates the GitHub Actions OIDC provider. If the account already has one, set this to
+# false and pass its ARN in github_oidc_provider_arn instead.
+create_github_oidc_provider = true
 github_actions_environment  = "aws-eks-dev"

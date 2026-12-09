@@ -16,7 +16,7 @@ spec:
       {{- end }}
       http:
         paths:
-          # Same routing as the ECS ALB: /api/* to the API, everything else to the web tier.
+          # /api/* goes to the API service, everything else to the web tier.
           # /metrics is deliberately not routed; only Prometheus reaches it inside the cluster.
           - path: /api
             pathType: Prefix

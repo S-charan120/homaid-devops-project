@@ -1,9 +1,9 @@
-name: Homaid CI and ECS delivery
+name: Homaid CI
 on:
   pull_request:
   push:
     branches: [main]
-    # Image-tag bumps from the EKS delivery workflow need no ECS validation or release.
+    # Image-tag bumps committed by the delivery workflow do not need a fresh CI run.
     paths-ignore:
       - helm/homaid/values-dev.yaml
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 concurrency:
   group: homaid-${{ github.ref }}
-  # Supersede stale pull-request runs, but never cancel a release on main mid-rollout.
+  # Supersede stale pull-request runs; let runs on main always finish.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   validate:
@@ -43,12 +43,6 @@ jobs:
         with:
           terraform_version: 1.10.5
       - name: Validate Terraform
-        working-directory: infra/terraform
-        run: |
-          terraform fmt -check -diff -recursive
-          terraform init -backend=false
-          terraform validate
-      - name: Validate EKS Terraform
         working-directory: infra/eks
         run: |
           terraform fmt -check -diff -recursive
@@ -102,64 +96,3 @@ jobs:
           done
           curl -fsS "http://localhost:8080/api/bookings/$BOOKING_ID" -H "X-Booking-Token: $ACCESS_TOKEN" | jq -e '.status == "completed"' >/dev/null
           echo "Booking creation, admin state transitions and customer-token retrieval passed."
-
-  deploy:
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.AWS_ROLE_TO_ASSUME != ''
-    needs: validate
-    runs-on: ubuntu-latest
-    environment: aws-production
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ vars.AWS_ROLE_TO_ASSUME }}
-          aws-region: ${{ vars.AWS_REGION }}
-          role-session-name: homaid-github-actions
-      - uses: aws-actions/amazon-ecr-login@v2
-        id: login-ecr
-      - name: Build and push commit-SHA images
-        env:
-          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          API_REPOSITORY: ${{ vars.ECR_API_REPOSITORY }}
-          WEB_REPOSITORY: ${{ vars.ECR_WEB_REPOSITORY }}
-          IMAGE_TAG: sha-${{ github.sha }}
-        run: |
-          set -euo pipefail
-          if ! aws ecr describe-images --repository-name "$API_REPOSITORY" --image-ids imageTag="$IMAGE_TAG" >/dev/null 2>&1; then
-            docker build -t "$REGISTRY/$API_REPOSITORY:$IMAGE_TAG" ./api
-            docker push "$REGISTRY/$API_REPOSITORY:$IMAGE_TAG"
-          else
-            echo "API image tag already exists; reusing immutable image $IMAGE_TAG"
-          fi
-          if ! aws ecr describe-images --repository-name "$WEB_REPOSITORY" --image-ids imageTag="$IMAGE_TAG" >/dev/null 2>&1; then
-            docker build -t "$REGISTRY/$WEB_REPOSITORY:$IMAGE_TAG" ./web
-            docker push "$REGISTRY/$WEB_REPOSITORY:$IMAGE_TAG"
-          else
-            echo "Web image tag already exists; reusing immutable image $IMAGE_TAG"
-          fi
-      - name: Register immutable task definitions and roll out ECS
-        env:
-          CLUSTER: ${{ vars.ECS_CLUSTER }}
-          API_SERVICE: ${{ vars.ECS_API_SERVICE }}
-          WEB_SERVICE: ${{ vars.ECS_WEB_SERVICE }}
-          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          API_REPOSITORY: ${{ vars.ECR_API_REPOSITORY }}
-          WEB_REPOSITORY: ${{ vars.ECR_WEB_REPOSITORY }}
-          IMAGE_TAG: sha-${{ github.sha }}
-        run: |
-          set -euo pipefail
-          test -n "$CLUSTER" && test -n "$API_SERVICE" && test -n "$WEB_SERVICE"
-          API_CURRENT=$(aws ecs describe-services --cluster "$CLUSTER" --services "$API_SERVICE" --query 'services[0].taskDefinition' --output text)
-          WEB_CURRENT=$(aws ecs describe-services --cluster "$CLUSTER" --services "$WEB_SERVICE" --query 'services[0].taskDefinition' --output text)
-          aws ecs describe-task-definition --task-definition "$API_CURRENT" --query taskDefinition > api-current.json
-          aws ecs describe-task-definition --task-definition "$WEB_CURRENT" --query taskDefinition > web-current.json
-          jq --arg image "$REGISTRY/$API_REPOSITORY:$IMAGE_TAG" '.containerDefinitions |= map(if .name == "api" then .image = $image else . end) | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)' api-current.json > api-next.json
-          jq --arg image "$REGISTRY/$WEB_REPOSITORY:$IMAGE_TAG" '.containerDefinitions |= map(if .name == "web" then .image = $image else . end) | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)' web-current.json > web-next.json
-          API_TASK=$(aws ecs register-task-definition --cli-input-json file://api-next.json --query taskDefinition.taskDefinitionArn --output text)
-          WEB_TASK=$(aws ecs register-task-definition --cli-input-json file://web-next.json --query taskDefinition.taskDefinitionArn --output text)
-          aws ecs update-service --cluster "$CLUSTER" --service "$API_SERVICE" --task-definition "$API_TASK"
-          aws ecs update-service --cluster "$CLUSTER" --service "$WEB_SERVICE" --task-definition "$WEB_TASK"
-          aws ecs wait services-stable --cluster "$CLUSTER" --services "$API_SERVICE" "$WEB_SERVICE"

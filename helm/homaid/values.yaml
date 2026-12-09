@@ -44,7 +44,7 @@ web:
     minAvailable: 1
 
 # The API reads MONGODB_URI and ADMIN_API_TOKEN from this Secret. Create it once with kubectl
-# (see docs/eks.md) so secret values never live in Git.
+# (see docs/deployment.md) so secret values never live in Git.
 apiSecretName: homaid-api-secrets
 
 # Single-replica MongoDB inside the cluster (fine for a dev setup; use Atlas for anything real).
