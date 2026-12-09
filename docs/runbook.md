@@ -26,8 +26,8 @@ In Grafana, the **Homaid API** dashboard shows request rate, 5xx ratio, p50/p95 
 |---|---|
 | Pods `Pending` | `kubectl describe pod`: node capacity, the HPA asking for more replicas than nodes can fit, the MongoDB PVC not bound (is the gp3 StorageClass present?) |
 | `ImagePullBackOff` | The tag in `values-dev.yaml` exists in ECR, the repository URL is right, and the node role has ECR read access |
-| `CrashLoopBackOff` on the API | The `homaid-api-secrets` Secret exists with both keys, and the logs show why startup failed |
-| API pods Running but not Ready | MongoDB is unreachable: check the `homaid-mongodb` pod, its PVC and the `MONGODB_URI` value |
+| `CrashLoopBackOff` on the API | The `homaid-api-secrets` Secret exists with both keys (the API exits at startup without them); `kubectl logs --previous` shows the reason |
+| API pods Running but not Ready | MongoDB is unreachable: check the `homaid-mongodb` pod, its PVC and the `MONGODB_URI` value. The API logs `mongodb_unavailable` with its next retry time |
 | Ingress has no address | AWS Load Balancer Controller logs (`kubectl logs -n kube-system deploy/aws-load-balancer-controller`) and the public subnet tags |
 | Argo CD app `OutOfSync` or `Degraded` | Open the app in the Argo CD UI; the failing resource and its events are listed there |
 | Booking returns 400 | Required fields, a valid service ID, a valid email and address, and a future time |

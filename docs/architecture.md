@@ -37,7 +37,7 @@ flowchart LR
 | API `/ready` | Readiness probe, ALB target health | MongoDB answers a ping within 1 second. Failing it takes the pod out of traffic without restarting it. |
 | Web `/health` | Liveness, readiness, ALB target health | Static response from Nginx. It never depends on the API. |
 
-Keeping these separate means a MongoDB outage stops traffic to the API without putting the pods into a restart loop.
+The API starts serving straight away and keeps retrying MongoDB in the background, backing off from 1 to 30 seconds. Combined with the split above, a MongoDB outage, whether at startup or later, takes the API out of traffic without putting the pods into a restart loop. Traffic comes back on its own once MongoDB answers again.
 
 ## Delivery
 
@@ -52,11 +52,51 @@ Keeping these separate means a MongoDB outage stops traffic to the API without p
 - **Terraform (`infra/eks`):** VPC, EKS cluster and node group, EKS add-ons, ECR, IAM, the GitHub OIDC role, the AWS Load Balancer Controller and Argo CD. These need AWS values (VPC ID, IAM roles) and change rarely.
 - **Argo CD (`argocd/`):** the Homaid chart and the monitoring stack (kube-prometheus-stack). These change often, so they go through Git and can be rolled back with a revert.
 
+## AWS infrastructure
+
+```mermaid
+flowchart TB
+  Internet((Internet)) --> IGW[Internet Gateway]
+  subgraph VPC["VPC 10.40.0.0/16"]
+    IGW
+    ALB["Application Load Balancer<br/>(public subnets, both AZs)"]
+    subgraph AZA["Availability Zone A"]
+      PubA["Public subnet 10.40.0.0/20"]
+      NAT[NAT Gateway]
+      NodeA["Private subnet 10.40.32.0/19<br/>EKS worker node"]
+    end
+    subgraph AZB["Availability Zone B"]
+      PubB["Public subnet 10.40.16.0/20"]
+      NodeB["Private subnet 10.40.64.0/19<br/>EKS worker node"]
+    end
+  end
+  EKS["EKS control plane<br/>(managed by AWS)"]
+  ECR[Amazon ECR]
+  EBS[("EBS gp3 volume<br/>MongoDB data")]
+  ROLES["IAM roles via Pod Identity<br/>EBS CSI driver, LB controller"]
+  STATE[("S3 bucket<br/>Terraform state")]
+
+  IGW --> ALB
+  ALB -->|IP targets| NodeA
+  ALB -->|IP targets| NodeB
+  NodeA -->|outbound| NAT
+  NodeB -->|outbound| NAT
+  NAT --> IGW
+  EKS --- NodeA
+  EKS --- NodeB
+  NodeA -->|pull images| ECR
+  NodeB -->|pull images| ECR
+  NodeA -.->|attached where MongoDB runs| EBS
+  ROLES -.-> EKS
+```
+
+The managed node group spreads two `t3.large` nodes across both private subnets and can scale to four. Terraform state is not part of the running system; it lives in S3 and is only used when you run `terraform`.
+
 ## Network and access
 
 - Worker nodes run in private subnets across two Availability Zones. The ALB sits in public subnets, which the load balancer controller finds by their subnet tags.
 - A single NAT gateway gives the nodes outbound access. It keeps cost down but depends on one AZ.
-- The EKS API endpoint has private access enabled. Public access is limited to the CIDRs in `cluster_endpoint_public_access_cidrs`.
+- The EKS API endpoint is public, so `kubectl` works from your laptop, and private access is enabled for the nodes. `cluster_endpoint_public_access_cidrs` can narrow public access to your own IP.
 - Cluster admin access uses EKS access entries, not the old `aws-auth` ConfigMap.
 - The EBS CSI driver and the load balancer controller each get their own IAM role through EKS Pod Identity. The node role stays minimal.
 

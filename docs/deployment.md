@@ -11,7 +11,7 @@
 ```bash
 cd infra/eks
 cp backend.hcl.example backend.hcl          # set your state bucket name
-cp terraform.tfvars.example terraform.tfvars # set your IP in cluster_endpoint_public_access_cidrs
+cp terraform.tfvars.example terraform.tfvars # review the values
 terraform init -backend-config=backend.hcl
 terraform plan -out=eks.tfplan
 terraform apply eks.tfplan                  # about 15-20 minutes
@@ -28,7 +28,7 @@ Copy the two URLs from `terraform output ecr_repository_urls` into the `api.imag
 
 ## 3. Set up the delivery workflow
 
-In GitHub, create an environment named `aws-eks-dev` with these variables:
+In GitHub, create an environment named `aws-eks-dev` (the AWS trust policy only accepts tokens from it). Then add these as **repository** variables under **Settings → Secrets and variables → Actions → Variables**:
 
 | Variable | Value |
 |---|---|
@@ -36,7 +36,7 @@ In GitHub, create an environment named `aws-eks-dev` with these variables:
 | `AWS_REGION` | Your region, for example `ap-south-1` |
 | `EKS_ECR_PREFIX` | `homaid-dev` |
 
-The workflow stays skipped until `AWS_EKS_ROLE_TO_ASSUME` is set. It commits image-tag bumps to `main`. If `main` is branch-protected, allow that commit or change the job to open a pull request.
+They need to be repository variables, not environment variables: the workflow checks `AWS_EKS_ROLE_TO_ASSUME` in the job's `if`, which GitHub evaluates before the environment's own variables are loaded. The workflow stays skipped until that variable is set. It commits image-tag bumps to `main`. If `main` is branch-protected, allow that commit or change the job to open a pull request.
 
 The OIDC trust is limited to this repository and the `aws-eks-dev` environment. Check the exact subject with `terraform output -raw github_oidc_subject`. If you rename the repository, run `terraform apply` again so the trust policy picks up the new name.
 

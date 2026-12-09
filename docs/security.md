@@ -4,7 +4,7 @@
 
 **Cluster and network**
 - Worker nodes run in private subnets; only the ALB is public.
-- The EKS API endpoint is limited to the CIDRs in `cluster_endpoint_public_access_cidrs`, with private access enabled.
+- The EKS API endpoint is public so you can manage the cluster from anywhere, and it still needs valid IAM credentials and an access entry. Private access is enabled for the nodes. Set `cluster_endpoint_public_access_cidrs` to your own IP to narrow it further.
 - Admin access uses EKS access entries. The EBS CSI driver and the load balancer controller use their own IAM roles through EKS Pod Identity.
 - EBS volumes for MongoDB are encrypted (gp3 StorageClass).
 
