@@ -78,7 +78,7 @@ variable "aws_load_balancer_controller_chart_version" {
 
 variable "github_repository" {
   type    = string
-  default = "S-charan120/homaid-aws-ecs"
+  default = "S-charan120/homaid-devops-project"
 }
 
 variable "github_repository_owner_id" {

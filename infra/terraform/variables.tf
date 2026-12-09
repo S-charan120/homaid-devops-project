@@ -40,7 +40,7 @@ variable "task_memory" {
 }
 variable "github_repository" {
   type    = string
-  default = "S-charan120/homaid-aws-ecs"
+  default = "S-charan120/homaid-devops-project"
   validation {
     condition     = length(split("/", var.github_repository)) == 2
     error_message = "github_repository must use owner/repository format."

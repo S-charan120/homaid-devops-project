@@ -1,7 +1,7 @@
 aws_region = "ap-south-1"
 project_name = "homaid"
 environment = "production"
-github_repository = "S-charan120/homaid-aws-ecs"
+github_repository = "S-charan120/homaid-devops-project"
 # Immutable IDs from GitHub repository metadata (do not substitute display names).
 github_repository_owner_id = "133835940"
 github_repository_id = "1448338738"

@@ -9,7 +9,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/S-charan120/homaid-aws-ecs.git
+    repoURL: https://github.com/S-charan120/homaid-devops-project.git
     targetRevision: main
     path: helm/homaid
     helm:
