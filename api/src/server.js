@@ -122,26 +122,69 @@ app.use((err, _req, res, _next) => {
   return res.status(500).json({ error: 'internal server error' });
 });
 
-async function start() {
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms).unref());
+
+// Keep trying MongoDB in the background, backing off from 1s up to 30s between attempts.
+// The HTTP server is already listening, so /health answers while /ready and the booking
+// routes return 503 until the database is reachable.
+async function connectWithRetry(uri, { signal, serverSelectionTimeoutMS }) {
+  let wait = 1000;
+  while (!signal.aborted) {
+    const candidate = new MongoClient(uri, { serverSelectionTimeoutMS, maxPoolSize: 20 });
+    try {
+      await candidate.connect();
+      const database = candidate.db(process.env.MONGODB_DB || 'homaid');
+      await database.collection('bookings').createIndexes([
+        { key: { bookingId: 1 }, unique: true },
+        { key: { idempotencyKey: 1 }, unique: true, sparse: true },
+        { key: { createdAt: -1 } }
+      ]);
+      if (signal.aborted) { await candidate.close(); return; }
+      client = candidate;
+      db = database;
+      console.log(JSON.stringify({ level: 'info', event: 'mongodb_connected' }));
+      return;
+    } catch (err) {
+      await candidate.close().catch(() => {});
+      if (signal.aborted) return;
+      console.warn(JSON.stringify({ level: 'warn', event: 'mongodb_unavailable', message: err.message, retryInMs: wait }));
+      await sleep(wait);
+      wait = Math.min(wait * 2, 30_000);
+    }
+  }
+}
+
+function start({ listenPort = port, serverSelectionTimeoutMS = 5000 } = {}) {
   if (!process.env.MONGODB_URI || !process.env.ADMIN_API_TOKEN) throw new Error('MONGODB_URI and ADMIN_API_TOKEN are required');
-  client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000, maxPoolSize: 20 });
-  await client.connect();
-  db = client.db(process.env.MONGODB_DB || 'homaid');
-  await db.collection('bookings').createIndexes([
-    { key: { bookingId: 1 }, unique: true },
-    { key: { idempotencyKey: 1 }, unique: true, sparse: true },
-    { key: { createdAt: -1 } }
-  ]);
-  const server = app.listen(port, '0.0.0.0', () => console.log(JSON.stringify({ level: 'info', event: 'api_started', port })));
+  const server = app.listen(listenPort, '0.0.0.0', () => console.log(JSON.stringify({ level: 'info', event: 'api_started', port: listenPort })));
+  const connection = new AbortController();
+  const connecting = connectWithRetry(process.env.MONGODB_URI, { signal: connection.signal, serverSelectionTimeoutMS });
+  const stop = async () => {
+    connection.abort();
+    await new Promise(resolve => server.close(resolve));
+    if (client) await client.close();
+    client = undefined;
+    db = undefined;
+  };
+  return { server, stop, connecting };
+}
+
+if (require.main === module) {
+  let running;
+  try {
+    running = start();
+  } catch (err) {
+    console.error(err);
+    process.exit(1);
+  }
   const shutdown = async signal => {
     console.log(JSON.stringify({ level: 'info', event: 'shutdown', signal }));
-    server.close(async () => { try { await client.close(); process.exit(0); } catch { process.exit(1); } });
     setTimeout(() => process.exit(1), 10_000).unref();
+    try { await running.stop(); process.exit(0); } catch { process.exit(1); }
   };
   process.once('SIGTERM', () => shutdown('SIGTERM'));
   process.once('SIGINT', () => shutdown('SIGINT'));
 }
-if (require.main === module) start().catch(err => { console.error(err); process.exit(1); });
 // Lets tests simulate a connected or unreachable database without a real MongoDB.
 function setDatabaseForTests(database) { db = database; }
 module.exports = { app, start, setDatabaseForTests };
