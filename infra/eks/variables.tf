@@ -15,7 +15,7 @@ variable "environment" {
 
 variable "kubernetes_version" {
   type        = string
-  default     = "1.34"
+  default     = "1.36"
   description = "EKS Kubernetes version. Upgrade one minor version at a time."
 }
 

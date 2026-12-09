@@ -11,7 +11,7 @@ output "ecr_repository_urls" {
 }
 
 output "github_actions_role_arn" {
-  description = "Set as the AWS_EKS_ROLE_TO_ASSUME variable on the aws-eks-dev GitHub environment."
+  description = "Set as the AWS_EKS_ROLE_TO_ASSUME repository variable in GitHub Actions."
   value       = aws_iam_role.github_ecr_push.arn
 }
 

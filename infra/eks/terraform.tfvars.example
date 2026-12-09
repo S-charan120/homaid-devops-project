@@ -1,7 +1,7 @@
 aws_region         = "ap-south-1"
 project_name       = "homaid"
 environment        = "dev"
-kubernetes_version = "1.34"
+kubernetes_version = "1.36"
 
 node_instance_types = ["t3.large"]
 node_capacity_type  = "SPOT" # cheap for a short-lived dev cluster
