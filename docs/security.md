@@ -1,19 +1,33 @@
-# Security controls and remaining production work
+# Security
 
-## Implemented baseline
-- ECS tasks run in private subnets and only accept traffic from the ALB security group.
-- GitHub Actions uses OIDC rather than long-lived AWS access keys.
-- IAM execution role reads only the two Homaid Secrets Manager secrets and writes container logs.
-- API applies Helmet, rate limits, strict JSON parsing, request validation and a small body-size limit.
-- Booking access tokens are generated once, returned once and stored as SHA-256 hashes; the raw token is not stored.
-- Admin status updates require a separate token compared with a timing-safe comparison.
-- MongoDB access uses an application connection string in Secrets Manager, not source control.
+## In place
 
-## Before production
-- Configure an issued ACM certificate for the required hostname and verify the Terraform-managed HTTPS listener (443) and HTTP-to-HTTPS redirect (80) before public deployment. Terraform provisions these controls; certificate issuance, DNS ownership, and live TLS/redirect acceptance remain deployment prerequisites.
-- Use a private MongoDB connectivity option where feasible; otherwise tightly scope Atlas network access to the NAT egress IP.
-- Configure remote Terraform state with encryption, locking and least-privilege access.
-- ECR scans images on push, and the EKS delivery workflow blocks images with fixable HIGH/CRITICAL findings (Trivy). Still to add: dependency update automation (for example Dependabot) and secret scanning.
-- Enable ALB deletion protection and WAF according to the threat model. ECS deployment circuit-breaker rollback is already enabled for both API and web services; verify it remains enabled after Terraform changes.
-- Review CloudWatch retention, alarm notification targets and incident ownership.
-- Validate backup/restore and MongoDB recovery procedures.
+**Cluster and network**
+- Worker nodes run in private subnets; only the ALB is public.
+- The EKS API endpoint is limited to the CIDRs in `cluster_endpoint_public_access_cidrs`, with private access enabled.
+- Admin access uses EKS access entries. The EBS CSI driver and the load balancer controller use their own IAM roles through EKS Pod Identity.
+- EBS volumes for MongoDB are encrypted (gp3 StorageClass).
+
+**Delivery**
+- GitHub Actions authenticates to AWS with OIDC, so there are no stored AWS keys. Its role can only push to the two ECR repositories and never touches the cluster.
+- Trivy fails the build on fixable HIGH/CRITICAL vulnerabilities before anything is pushed.
+- ECR tags are immutable (`sha-<commit>`), and ECR also scans images on push.
+
+**Workloads**
+- API pods run as a non-root user with a read-only root filesystem, no privilege escalation, and no mounted service account token.
+- Secrets are created with `kubectl` at setup and are not stored in Git.
+- `/metrics` is not exposed through the Ingress.
+
+**Application**
+- Helmet headers, rate limiting, strict JSON parsing, request validation and a small body-size limit.
+- Booking access tokens are returned once and stored only as SHA-256 hashes.
+- Admin status changes need a separate token, compared in constant time.
+
+## Before using this for anything real
+
+- Serve HTTPS: add an ACM certificate to the Ingress (`alb.ingress.kubernetes.io/certificate-arn`) and redirect HTTP to HTTPS.
+- Move MongoDB to a managed service (for example MongoDB Atlas) with backups, instead of a single in-cluster replica.
+- Keep secrets in AWS Secrets Manager and sync them into the cluster (for example with External Secrets Operator) instead of creating them by hand.
+- Add Kubernetes NetworkPolicies so only the API can reach MongoDB.
+- Enable Dependabot and GitHub secret scanning.
+- Put Argo CD behind SSO with RBAC instead of the initial admin password.

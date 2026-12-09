@@ -1,47 +1,54 @@
-# Operations runbook (ECS track)
+# Runbook
 
-For the EKS track, see the checks and exercises in [eks.md](eks.md).
+## Quick health check
 
-## Before the first deployment
+```bash
+kubectl get applications -n argocd                 # homaid and monitoring: Synced / Healthy
+kubectl get pods,ingress,hpa -n homaid             # all pods Running and Ready
+kubectl get events -n homaid --sort-by=.lastTimestamp | tail -20
+kubectl logs -n homaid -l app.kubernetes.io/component=api --tail=50
+```
 
-- AWS account and region are correct, and a budget alert is set.
-- Terraform state is remote, encrypted and locked; `terraform fmt -check`, `validate` and a reviewed `plan` pass.
-- The GitHub OIDC role trusts only this repository and the `aws-production` environment.
-- Secrets Manager holds the MongoDB URI and admin token, and neither value appears in Git or CI logs.
-- MongoDB is reachable from the NAT gateway's public IP (Atlas allowlist) or through private connectivity.
+In Grafana, the **Homaid API** dashboard shows request rate, 5xx ratio, p50/p95 latency, bookings created, pod restarts, and CPU and memory against limits.
 
-## After a release
+## Alerts
 
-1. Both ECS services report desired = running tasks and the deployment is stable.
-2. Both ALB target groups are healthy (API on `/ready`, web on `/health`).
-3. The web root loads, `/api/services` returns the catalogue, and one test booking succeeds.
-4. CloudWatch logs show no new errors, and alarms are quiet.
-5. Note the commit SHA, workflow run URL and task-definition revisions.
+| Alert | What it means | First checks |
+|---|---|---|
+| `HomaidApiHighErrorRate` | More than 5% of API requests return 5xx for 5 minutes | API logs, MongoDB pod, recent deployments in Argo CD |
+| `HomaidApiHighLatency` | p95 latency above 1s for 10 minutes | CPU against limits, HPA status, MongoDB pod resources |
+| `HomaidApiNoReadyPods` | No API pod is Ready for 2 minutes | `/ready` pings MongoDB: check the `homaid-mongodb` pod and the `MONGODB_URI` secret |
+| `HomaidPodCrashLooping` | A pod restarted more than 3 times in 15 minutes | `kubectl describe pod`, previous logs (`kubectl logs --previous`), memory limits |
 
-## Check service health
-
-- **ECS:** desired/running task counts and recent deployment events for both services.
-- **ALB:** target-group health for API `/ready` and web `/health`.
-- **CloudWatch logs:** use the Terraform outputs so custom names stay correct:
-
-  ```bash
-  aws logs tail "$(terraform -chdir=infra/terraform output -raw api_log_group_name)" --since 1h
-  aws logs tail "$(terraform -chdir=infra/terraform output -raw web_log_group_name)" --since 1h
-  ```
-- **MongoDB:** Atlas availability, TLS connection and database-user permissions.
-
-## Common symptoms
+## Common problems
 
 | Symptom | First checks |
 |---|---|
-| ALB 503 | Target groups, ECS tasks, container health checks, ALB-to-task security-group rules |
-| API targets unhealthy, tasks still running | `/ready` pings MongoDB: check the URI secret, Atlas allowlist, DNS, TLS and database availability |
-| Tasks restart repeatedly | ECS stopped reason, CloudWatch logs, memory/CPU limits, secret injection, `/health` failing |
-| Booking returns 400 | Required fields, supported service ID, valid email/address and a future scheduled time |
-| Booking lookup 404 | Correct booking ID and the original one-time booking token |
-| Status update 401 | Admin token secret and request header |
-| Status transition 409 | Current state; only documented forward transitions are accepted |
+| Pods `Pending` | `kubectl describe pod`: node capacity, the HPA asking for more replicas than nodes can fit, the MongoDB PVC not bound (is the gp3 StorageClass present?) |
+| `ImagePullBackOff` | The tag in `values-dev.yaml` exists in ECR, the repository URL is right, and the node role has ECR read access |
+| `CrashLoopBackOff` on the API | The `homaid-api-secrets` Secret exists with both keys, and the logs show why startup failed |
+| API pods Running but not Ready | MongoDB is unreachable: check the `homaid-mongodb` pod, its PVC and the `MONGODB_URI` value |
+| Ingress has no address | AWS Load Balancer Controller logs (`kubectl logs -n kube-system deploy/aws-load-balancer-controller`) and the public subnet tags |
+| Argo CD app `OutOfSync` or `Degraded` | Open the app in the Argo CD UI; the failing resource and its events are listed there |
+| Booking returns 400 | Required fields, a valid service ID, a valid email and address, and a future time |
+| Booking lookup 404 | The booking ID and the original one-time booking token |
+| Status update 401 or 409 | The admin token header (401), or a state transition that is not allowed (409) |
 
 ## Rollback
 
-ECS rolls back automatically if a deployment fails its circuit breaker. To roll back by hand, pick the last known-good `sha-` tag in ECR (do not rebuild old source), register new API and web task-definition revisions that point to it, update both services and wait for them to stabilise. Confirm target health and record the old and new task-definition ARNs. The full steps are in [deployment.md](deployment.md#8-rollback).
+Find the tag-bump commit for the bad release and revert it:
+
+```bash
+git log --oneline -- helm/homaid/values-dev.yaml
+git revert <commit> && git push
+```
+
+Argo CD picks up the revert and rolls the pods back to the previous image. In a hurry, you can also roll back to an earlier revision in the Argo CD UI, but revert the commit afterwards so Git stays the source of truth.
+
+## Things to try
+
+1. **Roll back through Git.** Push a change, watch Argo CD deploy it, then revert the tag-bump commit.
+2. **Make an alert fire.** Run `kubectl scale sts homaid-mongodb -n homaid --replicas=0`. The API pods stay Running but drop out of Ready, and `HomaidApiNoReadyPods` fires. Scale back to 1 to clear it.
+3. **Watch the HPA scale.** Put load on `/api/services` (for example with `hey` or `k6`) and run `kubectl get hpa -n homaid -w`.
+4. **Self-healing.** Run `kubectl delete deployment homaid-web -n homaid` and watch Argo CD recreate it.
+5. **Drain a node.** Run `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data`. The PodDisruptionBudgets keep at least one web and one API pod serving.

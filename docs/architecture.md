@@ -1,40 +1,65 @@
 # Architecture
 
-This page covers the ECS track. The Kubernetes version of the same app (EKS, Helm, Argo CD, Prometheus/Grafana) is described in [eks.md](eks.md).
+Homaid has two services: a React **web** front end served by Nginx, and a Node.js **booking API** that stores bookings in MongoDB. On AWS they run on Amazon EKS, packaged as one Helm chart and delivered by Argo CD.
 
-## Runtime request path
-
-1. A browser resolves the optional Route 53 alias to the public Application Load Balancer.
-2. The ALB forwards `/api/*` requests to the API target group on TCP 8081; other paths go to the web target group on TCP 80.
-3. The ECS web container serves the React build through Nginx. The ALB—not Nginx—routes `/api/*` directly to the separate API target group, so ECS does not depend on a Compose-only `api` DNS name. ECS web `/health` is a local liveness response. Local Docker Compose selects `web/nginx-compose.conf`, which retains the `api:8081` reverse proxy and exposes API readiness on the web origin. The API connects to MongoDB Atlas (or another configured MongoDB endpoint) using a URI injected from AWS Secrets Manager.
-4. Health checks are split: the API's `/health` is a liveness check used by the ECS container health check, and `/ready` pings MongoDB and is used by the ALB target group, so traffic stops reaching a task that cannot talk to the database without ECS restarting it.
-5. ECS sends container logs to CloudWatch Logs. Container Insights and ALB metrics provide operational signals.
-
-## Runtime topology
+## Overview
 
 ```mermaid
-flowchart TB
-    Browser[Browser] -->|HTTPS :443; HTTP :80 redirects| ALB[Public ALB]
-    ALB -->|/api/*| API[ECS Fargate API :8081]
-    ALB -->|other paths| Web[ECS Fargate Web :80]
-    API -->|TLS connection string| Mongo[(MongoDB Atlas / external)]
-    Secrets[AWS Secrets Manager] -->|injected by the task execution role at startup| API
-    API -->|stdout/stderr via awslogs| Logs[CloudWatch Logs]
-    Web -->|stdout/stderr via awslogs| Logs
-    GH[GitHub Actions] -->|OIDC| IAM[AWS deploy role]
-    GH -->|push sha- images| ECR[Amazon ECR]
-    ECR -->|new task definition revisions| SVC[ECS services]
-    TF[Terraform] -->|provisions| Infra[VPC, ALB, ECS, IAM, ECR]
+flowchart LR
+  Dev[Push to main] --> GHA[GitHub Actions]
+  GHA -->|build, Trivy scan, push| ECR[Amazon ECR]
+  GHA -->|commit new image tag| VAL[helm/homaid/values-dev.yaml]
+  VAL --> ARGO[Argo CD]
+  ARGO -->|helm sync| NS[homaid namespace]
+  NS --> WEB[web Deployment]
+  NS --> API[api Deployment + HPA]
+  NS --> DB[(MongoDB StatefulSet, gp3 volume)]
+  User[Browser] --> ALB[ALB from AWS Load Balancer Controller]
+  ALB -->|/api/*| API
+  ALB -->|everything else| WEB
+  API --> DB
+  PROM[Prometheus] -->|scrapes /metrics| API
+  PROM --> GRAF[Grafana dashboard and alerts]
 ```
 
-## Network and security boundaries
+## Request path
 
-- ALB subnets are public across two Availability Zones; ECS tasks use private subnets without public IPs.
-- A single NAT Gateway provides task egress to MongoDB Atlas and package endpoints. It reduces fixed cost but creates an AZ dependency.
-- The task security group accepts web/API ports only from the ALB security group.
-- GitHub Actions assumes an immutable repository-ID and environment-scoped IAM role through OIDC. The `aws-production` environment must restrict deployments to `main`; no long-lived AWS access key is required.
-- Terraform provisions the HTTPS listener on 443 and an HTTP listener on 80 that redirects to HTTPS. An issued ACM certificate matching the configured hostname, DNS validation, and live TLS/redirect acceptance are deployment prerequisites.
+1. The browser reaches a public Application Load Balancer. The AWS Load Balancer Controller creates it from the chart's Ingress.
+2. The ALB sends `/api/*` straight to the API pods and everything else to the web pods, using IP targets. The web pods only serve static files and never proxy the API.
+3. The API talks to MongoDB, which runs as a single-replica StatefulSet on an encrypted gp3 EBS volume. That is fine for a dev cluster; anything real would use MongoDB Atlas.
+4. `/metrics` on the API is not routed by the Ingress, so only Prometheus inside the cluster can reach it.
 
-## Release path
+## Health checks
 
-A push to `main` or a manual `workflow_dispatch` against `main` runs repository validation. If AWS repository variables are configured and the `aws-production` environment permits the branch, GitHub Actions obtains short-lived credentials, builds and pushes commit-SHA images to ECR, registers ECS task-definition revisions, updates both services and waits for stability. Both ECS services (API and web) have deployment circuit-breaker rollback enabled.
+| Endpoint | Used by | Meaning |
+|---|---|---|
+| API `/health` | Startup and liveness probes | The process is up. Failing it restarts the pod. |
+| API `/ready` | Readiness probe, ALB target health | MongoDB answers a ping within 1 second. Failing it takes the pod out of traffic without restarting it. |
+| Web `/health` | Liveness, readiness, ALB target health | Static response from Nginx. It never depends on the API. |
+
+Keeping these separate means a MongoDB outage stops traffic to the API without putting the pods into a restart loop.
+
+## Delivery
+
+1. A push to `main` that touches `api/` or `web/` starts `eks-delivery.yml`.
+2. GitHub Actions builds both images, scans them with Trivy (fixable HIGH/CRITICAL findings fail the run), and pushes `sha-<commit>` tags to ECR. It logs in to AWS through OIDC with a role that can only push to the two ECR repositories.
+3. The workflow commits the new tag to `helm/homaid/values-dev.yaml`.
+4. Argo CD notices the commit and rolls out the change. CI never connects to the cluster.
+5. To roll back, `git revert` the tag-bump commit, and Argo CD rolls back to the previous image.
+
+## What Terraform owns and what Argo CD owns
+
+- **Terraform (`infra/eks`):** VPC, EKS cluster and node group, EKS add-ons, ECR, IAM, the GitHub OIDC role, the AWS Load Balancer Controller and Argo CD. These need AWS values (VPC ID, IAM roles) and change rarely.
+- **Argo CD (`argocd/`):** the Homaid chart and the monitoring stack (kube-prometheus-stack). These change often, so they go through Git and can be rolled back with a revert.
+
+## Network and access
+
+- Worker nodes run in private subnets across two Availability Zones. The ALB sits in public subnets, which the load balancer controller finds by their subnet tags.
+- A single NAT gateway gives the nodes outbound access. It keeps cost down but depends on one AZ.
+- The EKS API endpoint has private access enabled. Public access is limited to the CIDRs in `cluster_endpoint_public_access_cidrs`.
+- Cluster admin access uses EKS access entries, not the old `aws-auth` ConfigMap.
+- The EBS CSI driver and the load balancer controller each get their own IAM role through EKS Pod Identity. The node role stays minimal.
+
+## Local development
+
+`docker-compose.yml` runs the same web and API images with a local MongoDB. Locally there is no ALB, so the web container uses `web/nginx-compose.conf`, which proxies `/api/*` to the API container.
