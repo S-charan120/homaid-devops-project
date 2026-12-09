@@ -73,3 +73,20 @@ The repository commits `api/package-lock.json` and `web/package-lock.json`. GitH
 
 ## 8. Rollback
 Choose a previous commit-SHA image tag from ECR, register new API/web task-definition revisions that point to those images, update the two ECS services and wait for stability. Record the prior task-definition ARNs and validate both ALB target groups.
+
+## 9. Teardown
+For a lab environment, destroy everything when you are done so the NAT gateway, ALB and Fargate tasks stop billing.
+
+```bash
+# Optional: scale services to zero first so no new tasks start during the destroy
+aws ecs update-service --cluster "$(terraform -chdir=infra/terraform output -raw ecs_cluster_name)" \
+  --service "$(terraform -chdir=infra/terraform output -raw ecs_api_service_name)" --desired-count 0
+aws ecs update-service --cluster "$(terraform -chdir=infra/terraform output -raw ecs_cluster_name)" \
+  --service "$(terraform -chdir=infra/terraform output -raw ecs_web_service_name)" --desired-count 0
+
+cd infra/terraform
+terraform plan -destroy -out=destroy.tfplan   # review what will be removed
+terraform apply destroy.tfplan
+```
+
+ECR repositories that still hold images and Secrets Manager secrets in their recovery window can block or delay re-creation with the same names; empty the repositories first if the destroy reports them. Keep your Terraform state and any MongoDB Atlas data you want before destroying.
