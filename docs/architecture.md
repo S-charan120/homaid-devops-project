@@ -7,7 +7,7 @@ This branch holds the ECS Fargate version of Homaid. The current Kubernetes vers
 1. A browser resolves the optional Route 53 alias to the public Application Load Balancer.
 2. The ALB forwards `/api/*` requests to the API target group on TCP 8081; other paths go to the web target group on TCP 80.
 3. The ECS web container serves the React build through Nginx. The ALB—not Nginx—routes `/api/*` directly to the separate API target group, so ECS does not depend on a Compose-only `api` DNS name. ECS web `/health` is a local liveness response. Local Docker Compose selects `web/nginx-compose.conf`, which retains the `api:8081` reverse proxy and exposes API readiness on the web origin. The API connects to MongoDB Atlas (or another configured MongoDB endpoint) using a URI injected from AWS Secrets Manager.
-4. Health checks are split: the API's `/health` is a liveness check used by the ECS container health check, and `/ready` pings MongoDB and is used by the ALB target group, so traffic stops reaching a task that cannot talk to the database without ECS restarting it.
+4. Health checks are split: the API's `/health` is a liveness check used by the ECS container health check, and `/ready` pings MongoDB and is used by the ALB target group, so traffic stops reaching a task that cannot talk to the database without ECS restarting it. The API starts serving straight away and keeps retrying MongoDB in the background (1 to 30 second backoff), so a database outage at startup behaves the same way.
 5. ECS sends container logs to CloudWatch Logs. Container Insights and ALB metrics provide operational signals.
 
 ## Runtime topology
