@@ -37,7 +37,7 @@ flowchart LR
 | API `/ready` | Readiness probe, ALB target health | MongoDB answers a ping within 1 second. Failing it takes the pod out of traffic without restarting it. |
 | Web `/health` | Liveness, readiness, ALB target health | Static response from Nginx. It never depends on the API. |
 
-The API starts serving straight away and keeps retrying MongoDB in the background, backing off from 1 to 30 seconds. Combined with the split above, a MongoDB outage, whether at startup or later, takes the API out of traffic without putting the pods into a restart loop. Traffic comes back on its own once MongoDB answers again.
+The API starts serving straight away. If MongoDB is not reachable at startup, the API retries the first connection in the background, backing off from 1 to 30 seconds. If an established connection drops later, the MongoDB driver reconnects on its own. Either way, `/ready` returns 503 while MongoDB is unreachable, so the API leaves traffic without the pods going into a restart loop, and comes back once MongoDB answers again.
 
 ## Delivery
 
@@ -63,11 +63,11 @@ flowchart TB
     subgraph AZA["Availability Zone A"]
       PubA["Public subnet 10.40.0.0/20"]
       NAT[NAT Gateway]
-      NodeA["Private subnet 10.40.32.0/19<br/>EKS worker node"]
+      NodeA["Private subnet 10.40.32.0/19<br/>worker node: web and API pods"]
     end
     subgraph AZB["Availability Zone B"]
       PubB["Public subnet 10.40.16.0/20"]
-      NodeB["Private subnet 10.40.64.0/19<br/>EKS worker node"]
+      NodeB["Private subnet 10.40.64.0/19<br/>worker node: web and API pods"]
     end
   end
   EKS["EKS control plane<br/>(managed by AWS)"]
@@ -77,8 +77,8 @@ flowchart TB
   STATE[("S3 bucket<br/>Terraform state")]
 
   IGW --> ALB
-  ALB -->|IP targets| NodeA
-  ALB -->|IP targets| NodeB
+  ALB -->|to pod IPs| NodeA
+  ALB -->|to pod IPs| NodeB
   NodeA -->|outbound| NAT
   NodeB -->|outbound| NAT
   NAT --> IGW
