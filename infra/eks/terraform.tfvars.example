@@ -9,8 +9,8 @@ node_min_size       = 2
 node_desired_size   = 2
 node_max_size       = 4
 
-# Lock the public API endpoint to your own IP.
-cluster_endpoint_public_access_cidrs = ["203.0.113.10/32"]
+# The EKS API endpoint is public by default. Uncomment to allow only your own IP.
+# cluster_endpoint_public_access_cidrs = ["203.0.113.10/32"]
 
 # Creates the GitHub Actions OIDC provider. If the account already has one, set this to
 # false and pass its ARN in github_oidc_provider_arn instead.

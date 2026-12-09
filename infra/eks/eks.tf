@@ -132,6 +132,7 @@ resource "aws_eks_addon" "ebs_csi" {
     service_account = "ebs-csi-controller-sa"
   }
 
-  depends_on = [aws_eks_addon.core]
+  # The role must have its policy before the driver starts calling the EC2 API.
+  depends_on = [aws_eks_addon.core, aws_iam_role_policy_attachment.ebs_csi]
   tags       = local.tags
 }

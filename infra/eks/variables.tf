@@ -63,7 +63,7 @@ variable "node_max_size" {
 variable "cluster_endpoint_public_access_cidrs" {
   type        = list(string)
   default     = ["0.0.0.0/0"]
-  description = "Restrict to your own IP (x.x.x.x/32) for anything beyond a short-lived dev cluster."
+  description = "CIDRs allowed to reach the public EKS API endpoint. Open by default; set to your own IP (x.x.x.x/32) to narrow it."
 }
 
 variable "argocd_chart_version" {

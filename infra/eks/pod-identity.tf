@@ -38,12 +38,23 @@ resource "aws_eks_pod_identity_association" "lb_controller" {
   tags            = local.tags
 }
 
+# Only Pod Identity requests from this account and this cluster can assume these roles.
 data "aws_iam_policy_document" "pod_identity_trust" {
   statement {
     actions = ["sts:AssumeRole", "sts:TagSession"]
     principals {
       type        = "Service"
       identifiers = ["pods.eks.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [aws_eks_cluster.main.arn]
     }
   }
 }

@@ -34,6 +34,7 @@ resource "helm_release" "aws_load_balancer_controller" {
   depends_on = [
     aws_eks_addon.core,
     aws_eks_pod_identity_association.lb_controller,
+    aws_iam_role_policy_attachment.lb_controller,
     aws_eks_access_policy_association.admin,
   ]
 }
