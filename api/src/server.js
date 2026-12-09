@@ -7,7 +7,7 @@ const { services, validateBooking, canTransition } = require('./domain');
 const { metricsMiddleware, metricsHandler, bookingsCreated } = require('./metrics');
 
 const app = express();
-app.set('trust proxy', 1); // API is reachable only through the trusted Nginx reverse proxy.
+app.set('trust proxy', 1); // One trusted hop in front of the API: the ALB on AWS, Nginx in local Compose.
 const port = Number(process.env.PORT || 8081);
 const adminToken = process.env.ADMIN_API_TOKEN;
 let client;
@@ -46,7 +46,24 @@ function requireAdmin(req, res, next) {
   next();
 }
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'homaid-api' }));
-app.get('/ready', (_req, res) => db ? res.json({ status: 'ready' }) : res.status(503).json({ status: 'not-ready' }));
+// Ready only while MongoDB answers a ping, so the load balancer and Kubernetes stop
+// routing to this task/pod if the database becomes unreachable after startup.
+async function databaseReachable() {
+  if (!db) return false;
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('ping timeout')), 1000); });
+  try {
+    await Promise.race([db.command({ ping: 1 }), timeout]);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+app.get('/ready', async (_req, res) => (await databaseReachable())
+  ? res.json({ status: 'ready' })
+  : res.status(503).json({ status: 'not-ready' }));
 app.get('/api/services', (_req, res) => res.json({ items: services }));
 app.get('/api/services/:id', (req, res) => {
   const item = services.find(s => s.id === req.params.id);
@@ -125,4 +142,6 @@ async function start() {
   process.once('SIGINT', () => shutdown('SIGINT'));
 }
 if (require.main === module) start().catch(err => { console.error(err); process.exit(1); });
-module.exports = { app, start };
+// Lets tests simulate a connected or unreachable database without a real MongoDB.
+function setDatabaseForTests(database) { db = database; }
+module.exports = { app, start, setDatabaseForTests };

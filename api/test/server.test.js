@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { app } = require('../src/server');
+const { app, setDatabaseForTests } = require('../src/server');
 
 async function withServer(t, run) {
   const server = app.listen(0, '127.0.0.1');
@@ -25,6 +25,24 @@ test('readiness returns 503 until MongoDB is connected', async t => {
     const response = await fetch(`${base}/ready`);
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { status: 'not-ready' });
+  });
+});
+
+test('readiness follows MongoDB reachability after startup', async t => {
+  t.after(() => setDatabaseForTests(undefined));
+  await withServer(t, async base => {
+    setDatabaseForTests({ command: async () => ({ ok: 1 }) });
+    let response = await fetch(`${base}/ready`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { status: 'ready' });
+
+    setDatabaseForTests({ command: async () => { throw new Error('connection refused'); } });
+    response = await fetch(`${base}/ready`);
+    assert.equal(response.status, 503);
+
+    setDatabaseForTests({ command: () => new Promise(() => {}) }); // hangs: must time out
+    response = await fetch(`${base}/ready`);
+    assert.equal(response.status, 503);
   });
 });
 
