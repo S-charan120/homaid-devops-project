@@ -2,16 +2,13 @@ name: Homaid CI and ECS delivery
 on:
   pull_request:
   push:
-    branches: [main]
-    # Image-tag bumps from the EKS delivery workflow need no ECS validation or release.
-    paths-ignore:
-      - helm/homaid/values-dev.yaml
+    branches: [ecs-version]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: homaid-${{ github.ref }}
-  # Supersede stale pull-request runs, but never cancel a release on main mid-rollout.
+  # Supersede stale pull-request runs, but never cancel a release mid-rollout.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   validate:
@@ -48,18 +45,6 @@ jobs:
           terraform fmt -check -diff -recursive
           terraform init -backend=false
           terraform validate
-      - name: Validate EKS Terraform
-        working-directory: infra/eks
-        run: |
-          terraform fmt -check -diff -recursive
-          terraform init -backend=false
-          terraform validate
-      - name: Lint and render Helm chart
-        run: |
-          helm lint helm/homaid -f helm/homaid/values-dev.yaml
-          helm template homaid helm/homaid -f helm/homaid/values-dev.yaml >/tmp/homaid-dev.yaml
-          helm template homaid helm/homaid >/tmp/homaid-defaults.yaml
-          echo "Rendered $(grep -c '^kind:' /tmp/homaid-dev.yaml) resources for dev"
       - name: Build API image
         run: docker build -t homaid-api:test ./api
       - name: Build web image
@@ -104,7 +89,7 @@ jobs:
           echo "Booking creation, admin state transitions and customer-token retrieval passed."
 
   deploy:
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.AWS_ROLE_TO_ASSUME != ''
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/ecs-version' && vars.AWS_ROLE_TO_ASSUME != ''
     needs: validate
     runs-on: ubuntu-latest
     environment: aws-production

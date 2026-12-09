@@ -14,7 +14,7 @@ let client;
 let db;
 app.disable('x-powered-by');
 app.use(metricsMiddleware);
-// Scraped by Prometheus inside the cluster; the ingress only exposes /api/* publicly.
+// Prometheus metrics. The ALB only forwards /api/* publicly, so /metrics stays internal.
 app.get('/metrics', metricsHandler);
 app.use(helmet());
 app.use(express.json({ limit: '32kb', strict: true }));

@@ -13,5 +13,3 @@ This is not a free-tier guarantee. Actual charges depend on region, task sizes, 
 - MongoDB Atlas: separate provider charges; not included in AWS.
 
 Before apply, use the AWS Pricing Calculator for your region and selected settings. Set an AWS Budget/alert. For a learning environment, reduce desired task counts and destroy infrastructure when not in use. Destroying may remove ALB, ECS services, NAT and networking; preserve data and Terraform state intentionally.
-
-The EKS track has its own cost notes (EKS control plane, two worker nodes, NAT gateway, ALB) in [eks.md](eks.md#teardown); destroy it after each session.

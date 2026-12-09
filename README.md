@@ -1,25 +1,24 @@
-# Homaid — Home Services Booking Platform on AWS
+# Homaid — ECS Fargate version
 
-> **AWS ECS Fargate and Amazon EKS · Terraform · Helm · Argo CD · GitHub Actions · Prometheus/Grafana**
+> **AWS ECS Fargate · Terraform · GitHub Actions · CloudWatch**
 
-Homaid is a home-services booking app (React web front end and a Node.js booking API backed by MongoDB) that I use to practise running containers on AWS. The same two services run in two ways:
+> This branch is the original ECS Fargate version of Homaid. The current version runs on Amazon EKS with Helm, Argo CD and Prometheus/Grafana, and lives on the [`main`](https://github.com/S-charan120/homaid-devops-project/tree/main) branch.
 
-- **ECS Fargate:** Terraform infrastructure with a GitHub Actions pipeline that pushes images to ECR and rolls out new ECS task definitions.
-- **Amazon EKS:** Terraform for the cluster, a Helm chart for the app, Argo CD for GitOps delivery, and Prometheus/Grafana for monitoring. See [docs/eks.md](docs/eks.md).
+Homaid is a home-services booking app: a React web front end and a Node.js booking API backed by MongoDB. This version runs both services on Amazon ECS Fargate behind an Application Load Balancer, with Terraform for the infrastructure and GitHub Actions for delivery.
 
 ## At a glance
 
-| Area | ECS track | EKS track |
-|---|---|---|
-| Runtime | ECS on Fargate (web + API services) | EKS managed node group (web + API Deployments, MongoDB StatefulSet) |
-| Infrastructure | Terraform (`infra/terraform`) | Terraform (`infra/eks`) |
-| Packaging | ECS task definitions | Helm chart (`helm/homaid`) |
-| Delivery | GitHub Actions → OIDC → ECR → ECS rollout | GitHub Actions → Trivy → ECR → Git tag bump → Argo CD |
-| Traffic | ALB with HTTPS, `/api/*` to the API | ALB from the AWS Load Balancer Controller via Ingress |
-| Observability | CloudWatch Logs, Container Insights, alarms | Prometheus, Grafana dashboard, alert rules |
-| Secrets | AWS Secrets Manager | Kubernetes Secret created at setup |
+| Area | Implementation |
+|---|---|
+| Application | React front end · Node.js/Express REST API · MongoDB |
+| Runtime | Amazon ECS on AWS Fargate (web and API services) |
+| Networking | VPC, public ALB with HTTPS, private subnets for tasks, NAT egress |
+| Delivery | GitHub Actions → OIDC → ECR → new ECS task-definition revisions |
+| Infrastructure | Terraform (`infra/terraform`) |
+| Operations | CloudWatch Logs, Container Insights, ALB/ECS alarms |
+| Secrets | AWS Secrets Manager, injected at task start |
 
-## Architecture (ECS track)
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -35,30 +34,23 @@ flowchart LR
   ECR -->|new task definitions| SVC[ECS services]
 ```
 
-The EKS architecture diagram is in [docs/eks.md](docs/eks.md).
-
 ## Repository structure
 
 ```text
 .
-├── api/                  # Node.js/Express booking API, tests, Prometheus metrics
+├── api/                  # Node.js/Express booking API and tests
 ├── web/                  # React app served by Nginx
-├── infra/terraform/      # ECS track: VPC, ALB, ECS, IAM, ECR, logs, alarms
-├── infra/eks/            # EKS track: VPC, EKS, node group, add-ons, ECR, LB controller, Argo CD
-├── helm/homaid/          # Helm chart: web, API, MongoDB, HPA, PDB, Ingress, monitoring
-├── argocd/               # Argo CD Applications: monitoring stack and Homaid
+├── infra/terraform/      # VPC, ALB, ECS, IAM, ECR, logs and alarms
 ├── .github/workflows/
-│   ├── ci.yml            # Tests, builds, Terraform/Helm checks, opt-in ECS release
-│   └── eks-delivery.yml  # Build, Trivy scan, push to ECR, GitOps tag bump
-├── docs/                 # Architecture, deployment, EKS guide, security, runbook, costs
+│   └── ci.yml            # Tests, builds, Terraform checks, opt-in ECS release
+├── docs/                 # Architecture, deployment, security, runbook, costs, API
 └── docker-compose.yml    # Local stack: web, API, MongoDB
 ```
 
 ## How a change ships
 
-1. **Validate:** every pull request runs API tests, the front-end build, Terraform validation for both stacks, Helm lint, Docker builds, and an end-to-end booking test against MongoDB in Docker Compose.
-2. **ECS release** (opt-in): on `main`, GitHub Actions assumes an AWS role through OIDC, pushes `sha-<commit>` images to ECR, registers new task definitions and waits for both services to stabilise. Circuit-breaker rollback is on for both services.
-3. **EKS release:** on `main`, a separate workflow builds each image, scans it with Trivy, pushes it to ECR and commits the new tag to `helm/homaid/values-dev.yaml`. Argo CD sees the commit and syncs the cluster. Rolling back is a `git revert`.
+1. **Validate:** every pull request runs API tests, the front-end build, Terraform validation, Docker builds, and an end-to-end booking test against MongoDB in Docker Compose.
+2. **Release** (opt-in): on a push to `ecs-version`, GitHub Actions assumes an AWS role through OIDC, pushes `sha-<commit>` images to ECR, registers new task definitions and waits for both services to stabilise. Circuit-breaker rollback is on for both services.
 
 ## Local development
 
@@ -78,9 +70,6 @@ cd ../web && npm ci && npm run build
 
 ## Deploying
 
-- **ECS:** [docs/deployment.md](docs/deployment.md) covers Terraform, GitHub OIDC, secrets, HTTPS, rollback and teardown. Day-to-day checks are in the [runbook](docs/runbook.md).
-- **EKS:** [docs/eks.md](docs/eks.md) covers bring-up, checks, exercises and teardown.
-
-Both stacks create billable resources (NAT gateway, load balancer, compute). See [docs/costs.md](docs/costs.md) and destroy lab environments when you are done.
+[docs/deployment.md](docs/deployment.md) covers Terraform, GitHub OIDC, secrets, HTTPS, rollback and teardown. Day-to-day checks are in the [runbook](docs/runbook.md). The stack creates billable resources (NAT gateway, ALB, Fargate tasks); see [docs/costs.md](docs/costs.md) and destroy it when you are done.
 
 More reading: [architecture](docs/architecture.md) · [security](docs/security.md) · [API](docs/api.md).

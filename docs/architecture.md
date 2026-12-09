@@ -1,6 +1,6 @@
 # Architecture
 
-This page covers the ECS track. The Kubernetes version of the same app (EKS, Helm, Argo CD, Prometheus/Grafana) is described in [eks.md](eks.md).
+This branch holds the ECS Fargate version of Homaid. The current Kubernetes version (EKS, Helm, Argo CD, Prometheus/Grafana) is on the `main` branch.
 
 ## Runtime request path
 
@@ -32,9 +32,9 @@ flowchart TB
 - ALB subnets are public across two Availability Zones; ECS tasks use private subnets without public IPs.
 - A single NAT Gateway provides task egress to MongoDB Atlas and package endpoints. It reduces fixed cost but creates an AZ dependency.
 - The task security group accepts web/API ports only from the ALB security group.
-- GitHub Actions assumes an immutable repository-ID and environment-scoped IAM role through OIDC. The `aws-production` environment must restrict deployments to `main`; no long-lived AWS access key is required.
+- GitHub Actions assumes an immutable repository-ID and environment-scoped IAM role through OIDC. The `aws-production` environment must restrict deployments to `ecs-version`; no long-lived AWS access key is required.
 - Terraform provisions the HTTPS listener on 443 and an HTTP listener on 80 that redirects to HTTPS. An issued ACM certificate matching the configured hostname, DNS validation, and live TLS/redirect acceptance are deployment prerequisites.
 
 ## Release path
 
-A push to `main` or a manual `workflow_dispatch` against `main` runs repository validation. If AWS repository variables are configured and the `aws-production` environment permits the branch, GitHub Actions obtains short-lived credentials, builds and pushes commit-SHA images to ECR, registers ECS task-definition revisions, updates both services and waits for stability. Both ECS services (API and web) have deployment circuit-breaker rollback enabled.
+A push to `ecs-version` or a manual `workflow_dispatch` against `ecs-version` runs repository validation. If AWS repository variables are configured and the `aws-production` environment permits the branch, GitHub Actions obtains short-lived credentials, builds and pushes commit-SHA images to ECR, registers ECS task-definition revisions, updates both services and waits for stability. Both ECS services (API and web) have deployment circuit-breaker rollback enabled.

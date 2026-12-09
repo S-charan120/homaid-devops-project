@@ -1,9 +1,0 @@
-apiVersion: v2
-name: homaid
-description: Homaid home-services booking platform (React web + Node.js booking API) for Kubernetes
-type: application
-version: 0.1.0
-appVersion: "1.0.0"
-kubeVersion: ">=1.29.0-0"
-maintainers:
-  - name: S-charan120

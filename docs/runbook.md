@@ -1,6 +1,4 @@
-# Operations runbook (ECS track)
-
-For the EKS track, see the checks and exercises in [eks.md](eks.md).
+# Operations runbook
 
 ## Before the first deployment
 
