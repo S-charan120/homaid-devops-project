@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { app, setDatabaseForTests } = require('../src/server');
+const { app, start, setDatabaseForTests } = require('../src/server');
 
 async function withServer(t, run) {
   const server = app.listen(0, '127.0.0.1');
@@ -44,6 +44,29 @@ test('readiness follows MongoDB reachability after startup', async t => {
     response = await fetch(`${base}/ready`);
     assert.equal(response.status, 503);
   });
+});
+
+test('API starts and answers /health while MongoDB is still unreachable', async t => {
+  const saved = { uri: process.env.MONGODB_URI, token: process.env.ADMIN_API_TOKEN };
+  process.env.MONGODB_URI = 'mongodb://127.0.0.1:9/homaid'; // nothing listens on port 9
+  process.env.ADMIN_API_TOKEN = 'test-only-token';
+  const running = start({ listenPort: 0, serverSelectionTimeoutMS: 200 });
+  t.after(async () => {
+    await running.stop();
+    process.env.MONGODB_URI = saved.uri;
+    process.env.ADMIN_API_TOKEN = saved.token;
+    if (saved.uri === undefined) delete process.env.MONGODB_URI;
+    if (saved.token === undefined) delete process.env.ADMIN_API_TOKEN;
+  });
+  await new Promise(resolve => running.server.listening ? resolve() : running.server.once('listening', resolve));
+  const base = `http://127.0.0.1:${running.server.address().port}`;
+
+  const health = await fetch(`${base}/health`);
+  assert.equal(health.status, 200);
+  const ready = await fetch(`${base}/ready`);
+  assert.equal(ready.status, 503);
+  const booking = await fetch(`${base}/api/bookings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(booking.status, 503);
 });
 
 test('malformed JSON is rejected with a client error', async t => {
