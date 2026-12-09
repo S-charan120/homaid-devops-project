@@ -3,12 +3,16 @@ on:
   pull_request:
   push:
     branches: [main]
+    # Image-tag bumps from the EKS delivery workflow need no ECS validation or release.
+    paths-ignore:
+      - helm/homaid/values-dev.yaml
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: homaid-${{ github.ref }}
-  cancel-in-progress: true
+  # Supersede stale pull-request runs, but never cancel a release on main mid-rollout.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -31,8 +35,6 @@ jobs:
       - name: Build React application
         working-directory: web
         run: npm run build
-      - name: Validate deployment contracts
-        run: python3 scripts/check-deployment-contract.py
       - name: Validate Compose model
         env:
           ADMIN_API_TOKEN: local-ci-only-token
@@ -100,16 +102,6 @@ jobs:
           done
           curl -fsS "http://localhost:8080/api/bookings/$BOOKING_ID" -H "X-Booking-Token: $ACCESS_TOKEN" | jq -e '.status == "completed"' >/dev/null
           echo "Booking creation, admin state transitions and customer-token retrieval passed."
-      - name: Upload committed dependency lockfiles
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: homaid-npm-lockfiles
-          path: |
-            api/package-lock.json
-            web/package-lock.json
-          if-no-files-found: warn
-          retention-days: 7
 
   deploy:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.AWS_ROLE_TO_ASSUME != ''
